@@ -298,15 +298,33 @@
   var UNIT_INSTANCE_ALIASES = ['vuca name', 'instancia', 'instance', 'subdominio', 'dominio', 'slug', 'banco', 'database'];
   var UNIT_NAME_ALIASES = ['titulo', 'unidade', 'nome', 'nome fantasia', 'razao social', 'loja', 'cliente', 'empresa'];
   var UNIT_ID_ALIASES = ['id', 'codigo', 'cod'];
+  var UNIT_CNPJ_ALIASES = ['cnpj', 'cpf cnpj', 'cnpj cpf', 'documento'];
+  var UNIT_STATUS_ALIASES = ['status', 'status implantacao', 'situacao implantacao', 'etapa', 'fase'];
+  var UNIT_SQUAD_ALIASES = ['squad responsavel', 'squad', 'equipe responsavel', 'equipe'];
 
-  /* Índices das colunas de instância, nome e ID da unidade (-1 quando não reconhecidas). */
+  /* Índices das colunas da base de unidades (-1 quando não reconhecidas). */
   function unitColumns(headers) {
     var list = headers || [];
     return {
       instanceColumn: findColumn(list, UNIT_INSTANCE_ALIASES),
       nameColumn: findColumn(list, UNIT_NAME_ALIASES),
-      idColumn: findColumn(list, UNIT_ID_ALIASES)
+      idColumn: findColumn(list, UNIT_ID_ALIASES),
+      cnpjColumn: findColumn(list, UNIT_CNPJ_ALIASES),
+      statusColumn: findColumn(list, UNIT_STATUS_ALIASES),
+      squadColumn: findColumn(list, UNIT_SQUAD_ALIASES)
     };
+  }
+
+  /* Só os dígitos de um CNPJ; devolve '' quando não tem 14 dígitos. */
+  function cnpjDigits(value) {
+    var digits = String(value == null ? '' : value).replace(/\D+/g, '');
+    return digits.length === 14 ? digits : '';
+  }
+
+  function formatCnpj(value) {
+    var d = cnpjDigits(value);
+    if (!d) return clean(value);
+    return d.slice(0, 2) + '.' + d.slice(2, 5) + '.' + d.slice(5, 8) + '/' + d.slice(8, 12) + '-' + d.slice(12);
   }
 
   /*
@@ -357,8 +375,60 @@
     };
   }
 
+  /*
+   * Lê a listagem do CRM (pg_cx.php) filtrada por unidade e devolve o squad responsável.
+   * found = a unidade aparece na listagem. Quando alguma linha traz o ID da unidade, usa essa linha;
+   * senão, usa a primeira linha com dados (a página já vem filtrada por id_unidade).
+   */
+  function parseUnitInfo(html, unitId, options) {
+    var ParserCtor = (options && options.DOMParser) || (typeof DOMParser !== 'undefined' ? DOMParser : null);
+    if (!ParserCtor) throw new Error('DOMParser unavailable');
+
+    var doc = new ParserCtor().parseFromString(html || '', 'text/html');
+    var tables = Array.prototype.slice.call(doc.querySelectorAll('table'));
+    var id = String(unitId == null ? '' : unitId).replace(/\D+/g, '');
+
+    for (var i = 0; i < tables.length; i++) {
+      var headers = headerLabels(tables[i]);
+      var squadCol = findColumn(headers, UNIT_SQUAD_ALIASES);
+      if (squadCol === -1) continue;
+
+      var rows = dataRows(tables[i]);
+      var first = null;
+      var match = null;
+      for (var r = 0; r < rows.length; r++) {
+        var cells = expandedCells(rows[r]);
+        var texts = [];
+        var distinct = {};
+        var count = 0;
+        for (var c = 0; c < cells.length; c++) {
+          var text = cellText(cells[c]);
+          texts.push(text);
+          if (text && !distinct[text]) {
+            distinct[text] = true;
+            count++;
+          }
+        }
+        if (count < 2) continue; /* linha de "nenhum registro" */
+        if (!first) first = texts;
+        if (id && !match) {
+          for (var t = 0; t < texts.length; t++) {
+            if (texts[t] && texts[t].replace(/\D+/g, '') === id && /^#?\s*\d+$/.test(texts[t])) {
+              match = texts;
+              break;
+            }
+          }
+        }
+      }
+      var row = match || first;
+      return { found: Boolean(row), squad: row ? clean(row[squadCol]) : '' };
+    }
+    return { found: false, squad: '' };
+  }
+
   return {
     CRM_ORIGIN: CRM_ORIGIN,
+    parseUnitInfo: parseUnitInfo,
     clean: clean,
     normalize: normalize,
     extractInstance: extractInstance,
@@ -366,6 +436,8 @@
     parseTickets: parseTickets,
     parseUnits: parseUnits,
     unitColumns: unitColumns,
+    cnpjDigits: cnpjDigits,
+    formatCnpj: formatCnpj,
     inspectPage: inspectPage
   };
 });

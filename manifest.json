@@ -1,13 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Vuca Chamados",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "description": "Sidebar de chamados do CRM Vuca integrada ao Sendi.",
   "minimum_chrome_version": "111",
   "permissions": ["storage", "unlimitedStorage", "scripting"],
   "host_permissions": [
     "https://suportevuca.sendi.chat/*",
-    "https://crm.vucasolution.com.br/*"
+    "https://crm.vucasolution.com.br/*",
+    "https://vucaadm.vucasolution.com.br/*",
+    "https://publica.cnpj.ws/*"
   ],
   "background": {
     "service_worker": "background.js"

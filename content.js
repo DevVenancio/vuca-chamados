@@ -6,9 +6,13 @@
   var STORAGE_OPEN = 'vcOpen';
   var STORAGE_VIEW = 'vcView';
   var STORAGE_UNITS = 'vcUnitsDb';
-  var VIEWS = ['tickets', 'instances', 'settings'];
+  var VIEWS = ['tickets', 'instances', 'unit', 'fiscal', 'settings'];
+  var DEFAULT_SYSTEM_URL = 'https://{instancia}.vucasolution.com.br/';
+  var PICKER_LIMIT = 40;
+  var FISCAL_CACHE_TTL_MS = 30 * 60 * 1000;
   var THEMES = ['light', 'dark'];
-  var MAX_UNITS_FILE_BYTES = 25 * 1024 * 1024;
+  var ADM_UNITS_URL = 'https://vucaadm.vucasolution.com.br/pg_contas_unidades.php';
+  var UNIT_INFO_TTL_MS = 10 * 60 * 1000;
   var CACHE_TTL_MS = 60 * 1000;
   var CRM_HOME = 'https://crm.vucasolution.com.br/';
   var CRM_LIST_URL = 'https://crm.vucasolution.com.br/pg_chamados.php';
@@ -43,6 +47,20 @@
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
     upload:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M3 15v6h18v-6"/></svg>',
+    search:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+    store:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9 4.5 4h15L21 9"/><path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path d="M5 12v8h14v-8"/><path d="M10 20v-5h4v5"/></svg>',
+    info:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+    receipt:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l3-2 2.5 2 2.5-2 2.5 2 2.5-2 3 2V2l-3 2-2.5-2L12 4 9.5 2 7 4z"/><path d="M8 9h8"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>',
+    check:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    x:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    chevron:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
     file:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M14 2H5v20h14V7z"/><path d="M14 2v5h5"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>'
   };
@@ -67,51 +85,72 @@
     );
   }
 
+  function viewHead(label, forId) {
+    return '<label class="vc-field-label" for="' + forId + '">' + label + '</label>';
+  }
+
+  function pickerField(name, label, placeholder) {
+    return (
+      '<div class="vc-head">' +
+      viewHead(label, 'vc-' + name + '-input') +
+      '  <div class="vc-picker" data-picker="' + name + '">' +
+      '    <input id="vc-' + name + '-input" class="vc-input vc-picker-input" type="search" autocomplete="off" spellcheck="false" ' +
+      'role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="vc-' + name + '-options" placeholder="' + placeholder + '" />' +
+      '    <span class="vc-picker-chevron" aria-hidden="true">' + ICONS.chevron + '</span>' +
+      '    <ul class="vc-picker-list" id="vc-' + name + '-options" role="listbox" hidden></ul>' +
+      '  </div>' +
+      '  <p class="vc-meta" data-ref="' + name + 'PickMeta" role="status" aria-live="polite"></p>' +
+      '</div>'
+    );
+  }
+
   var TEMPLATE =
     '<div class="vc-panel" role="complementary" aria-label="Vuca Chamados">' +
     '  <nav class="vc-rail" aria-label="Seções">' +
+    '    <button class="vc-rail-btn vc-rail-close" data-action="close" type="button" aria-label="Recolher painel" title="Recolher painel">' + ICONS.close + '</button>' +
     '    <div class="vc-rail-tabs" role="tablist" aria-orientation="vertical">' +
     railTab('tickets', 'ticket', 'Chamados') +
-    railTab('instances', 'building', 'Instâncias') +
+    railTab('instances', 'store', 'Instâncias') +
+    railTab('unit', 'info', 'Unidade') +
+    railTab('fiscal', 'receipt', 'Fiscal') +
+    '      <span class="vc-rail-spacer" aria-hidden="true"></span>' +
     railTab('settings', 'settings', 'Configurações') +
     '    </div>' +
-    '    <button class="vc-rail-btn vc-rail-close" data-action="close" type="button" aria-label="Recolher painel" title="Recolher painel">' + ICONS.close + '</button>' +
     '  </nav>' +
     '  <div class="vc-views">' +
     /* Chamados */
     '  <section class="vc-view" id="vc-view-tickets" data-view-panel="tickets" role="tabpanel" aria-labelledby="vc-tab-tickets">' +
-    '    <div class="vc-contact" aria-label="Contato atual">' +
-    '      <div class="vc-contact-main">' +
-    '        <div class="vc-avatar" data-ref="avatar">?</div>' +
-    '        <div class="vc-contact-copy">' +
-    '          <p class="vc-contact-name" data-ref="contactName">Nenhuma conversa selecionada</p>' +
-    '          <p class="vc-contact-hint" data-ref="contactHint">Abra uma conversa ou informe uma instância.</p>' +
-    '        </div>' +
+    '    <div class="vc-head">' +
+    viewHead('Instância', 'vc-instance') +
+    '      <div class="vc-input-row">' +
+    '        <input id="vc-instance" data-ref="instance" class="vc-input" type="text" autocomplete="off" spellcheck="false" placeholder="Ex.: universopark" />' +
+    '        <button class="vc-icon-btn" data-action="search" type="button" aria-label="Buscar chamados" title="Buscar chamados">' +
+    '          <span class="vc-search-icon" aria-hidden="true">' + ICONS.search + '</span>' +
+    '        </button>' +
     '      </div>' +
-    '      <div class="vc-field">' +
-    '        <label class="vc-field-label" for="vc-instance">Instância</label>' +
-    '        <div class="vc-input-row">' +
-    '          <input id="vc-instance" data-ref="instance" class="vc-input" type="text" autocomplete="off" spellcheck="false" placeholder="Ex.: universopark" />' +
-    '          <button class="vc-search-btn" data-action="search" type="button" title="Buscar chamados">' +
-    '            <span class="vc-search-icon" aria-hidden="true">' + ICONS.refresh + '</span>' +
-    '            <span data-ref="searchLabel">Buscar</span>' +
-    '          </button>' +
-    '        </div>' +
-    '      </div>' +
+    '      <p class="vc-contact-line" data-ref="contactHint"></p>' +
     '      <p class="vc-meta" data-ref="meta" role="status" aria-live="polite"></p>' +
     '    </div>' +
     '    <div class="vc-list" data-ref="list" aria-live="polite"></div>' +
     '  </section>' +
     /* Instâncias */
     '  <section class="vc-view" id="vc-view-instances" data-view-panel="instances" role="tabpanel" aria-labelledby="vc-tab-instances" hidden>' +
-    '    <div class="vc-contact" data-ref="unitSearchBar" hidden>' +
-    '      <div class="vc-field">' +
-    '        <label class="vc-field-label" for="vc-unit-search">Buscar unidade</label>' +
-    '        <input id="vc-unit-search" data-ref="unitSearch" class="vc-input" type="search" autocomplete="off" spellcheck="false" placeholder="Nome da unidade ou instância" />' +
-    '      </div>' +
+    '    <div class="vc-head" data-ref="unitSearchBar" hidden>' +
+    viewHead('Unidade', 'vc-unit-search') +
+    '      <input id="vc-unit-search" data-ref="unitSearch" class="vc-input" type="search" autocomplete="off" spellcheck="false" placeholder="Nome da unidade ou instância" />' +
     '      <p class="vc-meta" data-ref="unitMeta" role="status" aria-live="polite"></p>' +
     '    </div>' +
     '    <div class="vc-list" data-ref="instancesBody"></div>' +
+    '  </section>' +
+    /* Unidade */
+    '  <section class="vc-view" id="vc-view-unit" data-view-panel="unit" role="tabpanel" aria-labelledby="vc-tab-unit" hidden>' +
+    pickerField('unit', 'Unidade', 'Buscar unidade') +
+    '    <div class="vc-list" data-ref="unitBody"></div>' +
+    '  </section>' +
+    /* Fiscal */
+    '  <section class="vc-view" id="vc-view-fiscal" data-view-panel="fiscal" role="tabpanel" aria-labelledby="vc-tab-fiscal" hidden>' +
+    pickerField('fiscal', 'CNPJ', 'Unidade ou CNPJ') +
+    '    <div class="vc-list" data-ref="fiscalBody"></div>' +
     '  </section>' +
     /* Configurações */
     '  <section class="vc-view" id="vc-view-settings" data-view-panel="settings" role="tabpanel" aria-labelledby="vc-tab-settings" hidden>' +
@@ -123,11 +162,11 @@
     '      </fieldset>' +
     '      <div class="vc-group">' +
     '        <h3 class="vc-group-title" id="vc-units-title">Base de unidades</h3>' +
-    '        <p class="vc-group-text">Arquivo HTML com todas as unidades do Vuca. Ele fica salvo só neste navegador e alimenta a verificação de instâncias.</p>' +
+    '        <p class="vc-group-text">Lista de unidades buscada do VucaADM (é preciso estar logado nele). Fica salva só neste navegador e alimenta as abas Instâncias, Unidade e Fiscal.</p>' +
     '        <div class="vc-db" data-ref="dbCard"></div>' +
-    '        <input class="vc-file-input" id="vc-units-file" data-ref="unitsFile" type="file" accept=".html,.htm,text/html" aria-labelledby="vc-units-title" />' +
     '        <div class="vc-db-actions">' +
-    '          <label class="vc-btn vc-btn--primary" for="vc-units-file" data-ref="unitsPick">' + ICONS.upload + '<span data-ref="unitsPickLabel">Enviar arquivo HTML</span></label>' +
+    '          <button class="vc-btn vc-btn--primary" data-ref="unitsFetch" type="button">' + ICONS.refresh + '<span data-ref="unitsFetchLabel">Buscar unidades</span></button>' +
+    '          <a class="vc-btn" data-ref="unitsLogin" href="' + ADM_UNITS_URL + '" target="_blank" rel="noopener noreferrer" hidden>Abrir VucaADM</a>' +
     '          <button class="vc-btn" data-action="clear-units" data-ref="unitsClear" type="button" hidden>Remover base</button>' +
     '        </div>' +
     '        <p class="vc-field-error" data-ref="unitsError" role="alert"></p>' +
@@ -135,6 +174,7 @@
     '    </div>' +
     '  </section>' +
     '  </div>' +
+    '  <div class="vc-toast" data-ref="toast" role="status" aria-live="polite"></div>' +
     '</div>' +
     '<button class="vc-tab" data-action="open" type="button" aria-label="Abrir chamados" title="Abrir chamados">' +
     '  <span class="vc-tab-icon" aria-hidden="true">' + ICONS.ticket + '</span>' +
@@ -173,12 +213,9 @@
   var refs = {
     panel: app.querySelector('.vc-panel'),
     tab: app.querySelector('.vc-tab'),
-    avatar: app.querySelector('[data-ref="avatar"]'),
-    contactName: app.querySelector('[data-ref="contactName"]'),
     contactHint: app.querySelector('[data-ref="contactHint"]'),
     instance: app.querySelector('[data-ref="instance"]'),
     searchBtn: app.querySelector('[data-action="search"]'),
-    searchLabel: app.querySelector('[data-ref="searchLabel"]'),
     meta: app.querySelector('[data-ref="meta"]'),
     list: app.querySelector('[data-ref="list"]'),
     closeBtn: app.querySelector('[data-action="close"]'),
@@ -191,10 +228,16 @@
     unitSearch: app.querySelector('[data-ref="unitSearch"]'),
     unitMeta: app.querySelector('[data-ref="unitMeta"]'),
     dbCard: app.querySelector('[data-ref="dbCard"]'),
-    unitsFile: app.querySelector('[data-ref="unitsFile"]'),
-    unitsPickLabel: app.querySelector('[data-ref="unitsPickLabel"]'),
+    unitsFetch: app.querySelector('[data-ref="unitsFetch"]'),
+    unitsFetchLabel: app.querySelector('[data-ref="unitsFetchLabel"]'),
+    unitsLogin: app.querySelector('[data-ref="unitsLogin"]'),
     unitsClear: app.querySelector('[data-ref="unitsClear"]'),
-    unitsError: app.querySelector('[data-ref="unitsError"]')
+    unitsError: app.querySelector('[data-ref="unitsError"]'),
+    unitBody: app.querySelector('[data-ref="unitBody"]'),
+    unitPickMeta: app.querySelector('[data-ref="unitPickMeta"]'),
+    fiscalBody: app.querySelector('[data-ref="fiscalBody"]'),
+    fiscalPickMeta: app.querySelector('[data-ref="fiscalPickMeta"]'),
+    toast: app.querySelector('[data-ref="toast"]')
   };
 
   var state = {
@@ -205,6 +248,8 @@
     units: null,
     unitsIndex: null,
     unitsBusy: false,
+    unitInfoCache: new Map(),
+    unitInfoSeq: 0,
     contactName: '',
     detectedName: '',
     instance: '',
@@ -217,7 +262,12 @@
     lastAutoInstance: '',
     emptyHits: 0,
     routeActive: false,
-    cache: new Map()
+    cache: new Map(),
+    selectedUnit: null,
+    fiscalUnit: null,
+    fiscalCnpj: '',
+    fiscalSeq: 0,
+    fiscalCache: new Map()
   };
 
   function clean(value) {
@@ -243,10 +293,11 @@
   function statusTone(status) {
     var value = parser.normalize(status);
     if (!value) return 'neutral';
-    if (/(finalizado|fechado|concluido|resolvido|encerrado)/.test(value)) return 'success';
-    if (/(em analise|analise|andamento|aberto|atendimento|novo|em execucao)/.test(value)) return 'open';
+    if (/nao implantado/.test(value)) return 'waiting';
+    if (/(finalizado|fechado|concluido|resolvido|encerrado|implantado|ativo)/.test(value)) return 'success';
+    if (/(em analise|analise|andamento|aberto|atendimento|novo|em execucao|implantacao)/.test(value)) return 'open';
     if (/(aguardando|pendente|previsao|pausado|em espera)/.test(value)) return 'waiting';
-    if (/(cancelado|reprovado|recusado|erro)/.test(value)) return 'danger';
+    if (/(cancelado|reprovado|recusado|rejeitado|erro|inativo|bloqueado)/.test(value)) return 'danger';
     return 'neutral';
   }
 
@@ -317,6 +368,8 @@
     }
 
     if (state.view === 'instances') renderInstances();
+    if (state.view === 'unit') renderUnit();
+    if (state.view === 'fiscal') renderFiscalIdle();
 
     if (persist) {
       var values = {};
@@ -349,7 +402,7 @@
     var hasInstance = clean(refs.instance.value) !== '';
     refs.searchBtn.disabled = state.loading || !hasInstance;
     refs.searchBtn.classList.toggle('vc-loading', state.loading);
-    refs.searchLabel.textContent = state.loading ? 'Buscando' : 'Buscar';
+    refs.searchBtn.setAttribute('aria-busy', state.loading ? 'true' : 'false');
   }
 
   function updateMeta(text) {
@@ -450,15 +503,12 @@
     state.instance = instance;
     state.instanceDirty = false;
 
-    refs.contactName.textContent = name || 'Nenhuma conversa selecionada';
-    refs.contactName.title = name || '';
     refs.contactHint.textContent = name
       ? instance
-        ? 'Contato atual'
-        : 'Não foi possível identificar a instância no nome do contato.'
-      : 'Abra uma conversa ou informe uma instância.';
-    refs.avatar.textContent = name ? clean(name).charAt(0).toUpperCase() : '?';
-    refs.avatar.classList.toggle('vc-avatar-empty', !name);
+        ? 'Contato: ' + name
+        : 'Contato sem instância no nome: ' + name
+      : '';
+    refs.contactHint.title = name || '';
 
     if (name) {
       refs.instance.value = instance;
@@ -534,54 +584,59 @@
     return wrapper;
   }
 
-  function buildChip(iconName, text) {
-    var chip = document.createElement('span');
-    chip.className = 'vc-chip';
-    chip.appendChild(iconElement(iconName, 'vc-chip-icon'));
-    var label = document.createElement('span');
-    label.textContent = text;
-    chip.appendChild(label);
-    return chip;
-  }
-
   function buildTicket(ticket) {
     var article = document.createElement('article');
-    article.className = 'vc-ticket';
+    article.className = 'vc-card vc-ticket';
 
     var top = document.createElement('div');
-    top.className = 'vc-ticket-top';
+    top.className = 'vc-card-top';
+
+    var head = document.createElement('div');
+    head.className = 'vc-ticket-head';
 
     var link = document.createElement('a');
-    link.className = 'vc-ticket-number';
+    link.className = 'vc-link vc-ticket-number';
     link.href = ticket.url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.title = 'Abrir chamado no CRM';
     link.appendChild(document.createTextNode('#' + ticket.numero));
-    link.appendChild(iconElement('external', 'vc-ticket-number-icon'));
+    link.appendChild(iconElement('external', 'vc-link-icon'));
+    head.appendChild(link);
 
-    var status = document.createElement('span');
-    status.className = 'vc-status vc-status--' + statusTone(ticket.status);
-    status.textContent = ticket.status || 'Sem status';
-    status.title = ticket.status || '';
+    if (ticket.data) {
+      var date = document.createElement('span');
+      date.className = 'vc-ticket-date';
+      date.textContent = String(ticket.data).replace(/\s+\d{1,2}:\d{2}(:\d{2})?\s*$/, '');
+      head.appendChild(date);
+    }
 
-    top.appendChild(link);
-    top.appendChild(status);
+    top.appendChild(head);
+    top.appendChild(buildStatus(ticket.status));
+    article.appendChild(top);
+
+    if (ticket.tipo) {
+      var type = document.createElement('p');
+      type.className = 'vc-ticket-type';
+      type.textContent = ticket.tipo;
+      type.title = ticket.tipo;
+      article.appendChild(type);
+    }
 
     var functionality = document.createElement('p');
     functionality.className = 'vc-ticket-function';
     functionality.textContent = ticket.funcionalidade || 'Funcionalidade não informada';
     functionality.title = ticket.funcionalidade || '';
-
-    var meta = document.createElement('div');
-    meta.className = 'vc-ticket-meta';
-    if (ticket.tipo) meta.appendChild(buildChip('tag', ticket.tipo));
-    if (ticket.data) meta.appendChild(buildChip('calendar', ticket.data));
-
-    article.appendChild(top);
     article.appendChild(functionality);
-    if (meta.childNodes.length) article.appendChild(meta);
     return article;
+  }
+
+  function buildStatus(text) {
+    var status = document.createElement('span');
+    status.className = 'vc-status vc-status--' + statusTone(text);
+    status.textContent = text || 'Sem status';
+    status.title = text || '';
+    return status;
   }
 
   function buildState(options) {
@@ -629,21 +684,7 @@
   }
 
   function renderLoadingSkeletons() {
-    refs.list.replaceChildren();
-    for (var i = 0; i < 3; i++) {
-      var card = document.createElement('div');
-      card.className = 'vc-skeleton';
-      var line1 = document.createElement('div');
-      line1.className = 'vc-skeleton-line vc-skeleton-line--short';
-      var line2 = document.createElement('div');
-      line2.className = 'vc-skeleton-line';
-      var line3 = document.createElement('div');
-      line3.className = 'vc-skeleton-line vc-skeleton-line--tiny';
-      card.appendChild(line1);
-      card.appendChild(line2);
-      card.appendChild(line3);
-      refs.list.appendChild(card);
-    }
+    renderSkeletons(refs.list, 3);
   }
 
   function renderTickets(tickets, instance, date) {
@@ -846,13 +887,6 @@
     }
   }
 
-  function formatBytes(bytes) {
-    if (!bytes && bytes !== 0) return '';
-    if (bytes < 1024) return bytes + ' B';
-    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
-    return (bytes / (1024 * 1024)).toFixed(1).replace('.', ',') + ' MB';
-  }
-
   function formatUnits(count) {
     return count === 1 ? '1 unidade' : count.toLocaleString('pt-BR') + ' unidades';
   }
@@ -879,25 +913,26 @@
     refs.dbCard.replaceChildren();
     refs.dbCard.classList.toggle('vc-db--empty', !db);
     refs.unitsClear.hidden = !db;
-    refs.unitsPickLabel.textContent = state.unitsBusy
-      ? 'Lendo arquivo'
-      : db ? 'Substituir arquivo' : 'Enviar arquivo HTML';
+    refs.unitsFetch.disabled = state.unitsBusy;
+    refs.unitsFetch.classList.toggle('is-busy', state.unitsBusy);
+    refs.unitsFetchLabel.textContent = state.unitsBusy
+      ? 'Buscando unidades...'
+      : db ? 'Atualizar unidades' : 'Buscar unidades';
 
     if (!db) {
       refs.dbCard.appendChild(iconElement('file', 'vc-db-icon'));
       var empty = document.createElement('p');
       empty.className = 'vc-db-empty';
-      empty.textContent = 'Nenhuma base importada.';
+      empty.textContent = state.unitsBusy ? 'Buscando unidades no VucaADM...' : 'Nenhuma base salva.';
       refs.dbCard.appendChild(empty);
       return;
     }
 
     var list = document.createElement('dl');
     list.className = 'vc-db-list';
-    list.appendChild(dbRow('Arquivo', db.fileName + (db.size ? ' · ' + formatBytes(db.size) : '')));
+    list.appendChild(dbRow('Origem', db.source === 'vucaadm' ? 'VucaADM' : 'Arquivo ' + (db.fileName || '')));
     list.appendChild(dbRow('Unidades', formatUnits(db.rows.length)));
-    if (db.headers && db.headers.length) list.appendChild(dbRow('Colunas', db.headers.filter(Boolean).join(', ')));
-    list.appendChild(dbRow('Importada', formatDateTime(db.importedAt)));
+    list.appendChild(dbRow('Atualizada', formatDateTime(db.importedAt)));
     refs.dbCard.appendChild(list);
   }
 
@@ -914,14 +949,22 @@
     if (nameCol === -1 && typeof db.nameColumn === 'number') nameCol = db.nameColumn;
 
     var groups = new Map();
+    var all = [];
     for (var i = 0; i < db.rows.length; i++) {
       var row = db.rows[i];
-      var instance = cellAt(row, instanceCol) || 'Sem instância';
+      var rawInstance = cellAt(row, instanceCol);
+      var instance = rawInstance || 'Sem instância';
       var unit = {
         id: cellAt(row, cols.idColumn),
-        name: cellAt(row, nameCol) || 'Unidade sem nome'
+        name: cellAt(row, nameCol) || 'Unidade sem nome',
+        instance: rawInstance,
+        cnpj: parser.cnpjDigits(cellAt(row, cols.cnpjColumn)),
+        status: cellAt(row, cols.statusColumn),
+        squad: cellAt(row, cols.squadColumn)
       };
       unit.key = parser.normalize(unit.name);
+      unit.search = unit.key + ' ' + parser.normalize(rawInstance) + ' ' + unit.id + ' ' + unit.cnpj;
+      all.push(unit);
 
       var key = parser.normalize(instance);
       var group = groups.get(key);
@@ -937,7 +980,16 @@
     for (var g = 0; g < list.length; g++) {
       list[g].units.sort(function (a, b) { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; });
     }
-    return { importedAt: db.importedAt, groups: list, total: db.rows.length };
+    all.sort(function (a, b) { return a.key < b.key ? -1 : a.key > b.key ? 1 : 0; });
+    return {
+      importedAt: db.importedAt,
+      groups: list,
+      all: all,
+      total: db.rows.length,
+      hasCnpj: cols.cnpjColumn !== -1,
+      hasStatus: cols.statusColumn !== -1,
+      hasSquad: cols.squadColumn !== -1
+    };
   }
 
   function getUnitsIndex() {
@@ -951,18 +1003,17 @@
 
   function buildInstanceCard(group, units) {
     var article = document.createElement('article');
-    article.className = 'vc-ticket vc-unit-card';
+    article.className = 'vc-card vc-instance-card';
 
     var top = document.createElement('div');
-    top.className = 'vc-ticket-top';
-    var name = document.createElement('p');
-    name.className = 'vc-unit-instance';
-    name.textContent = group.instance;
-    name.title = group.instance;
+    top.className = 'vc-card-top vc-card-top--bar';
+    top.appendChild(group.instance && group.key !== parser.normalize('Sem instância')
+      ? buildInstanceLink(group.instance)
+      : textEl('p', 'vc-instance-none', group.instance));
     var count = document.createElement('span');
-    count.className = 'vc-unit-count';
-    count.textContent = formatUnits(units.length);
-    top.appendChild(name);
+    count.className = 'vc-count';
+    count.textContent = String(units.length);
+    count.title = formatUnits(units.length);
     top.appendChild(count);
     article.appendChild(top);
 
@@ -970,18 +1021,14 @@
     list.className = 'vc-unit-list';
     for (var i = 0; i < units.length; i++) {
       var item = document.createElement('li');
-      item.className = 'vc-unit-item';
-      var label = document.createElement('span');
-      label.className = 'vc-unit-name';
-      label.textContent = units[i].name;
-      label.title = units[i].name;
-      item.appendChild(label);
-      if (units[i].id) {
-        var id = document.createElement('span');
-        id.className = 'vc-unit-id';
-        id.textContent = '#' + units[i].id;
-        item.appendChild(id);
-      }
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'vc-unit-item';
+      button.title = 'Ver detalhes da unidade';
+      if (units[i].id) button.appendChild(textEl('span', 'vc-unit-id', '#' + units[i].id));
+      button.appendChild(textEl('span', 'vc-unit-name', units[i].name));
+      button.addEventListener('click', openUnitDetail.bind(null, units[i]));
+      item.appendChild(button);
       list.appendChild(item);
     }
     article.appendChild(list);
@@ -1077,14 +1124,7 @@
     if (!db) {
       state.unitsIndex = null;
       refs.unitSearch.value = '';
-      refs.instancesBody.replaceChildren(
-        buildState({
-          icon: 'building',
-          title: 'Base de unidades não importada',
-          description: 'Envie o arquivo HTML com as unidades do Vuca em Configurações para listar as instâncias.',
-          actions: [{ label: 'Abrir configurações', onClick: function () { setView('settings', true, true); } }]
-        })
-      );
+      noUnitsState(refs.instancesBody);
       return;
     }
 
@@ -1096,77 +1136,87 @@
       var db = data[STORAGE_UNITS];
       state.units = db && Array.isArray(db.rows) ? db : null;
       renderUnitsDb();
-      if (state.view === 'instances') renderInstances();
+      refreshUnitViews();
+      if (!state.units) fetchUnitsDb(true);
     });
   }
 
-  function importUnitsFile(file) {
+  function refreshUnitViews() {
+    if (state.view === 'instances') renderInstances();
+    if (state.view === 'unit') renderUnit();
+    if (state.view === 'fiscal') renderFiscalIdle();
+  }
+
+  /* Busca a lista de unidades no VucaADM (sessão do navegador) e salva em chrome.storage.local. */
+  function fetchUnitsDb(auto) {
+    if (state.unitsBusy) return;
     setUnitsError('');
-    if (!file) return;
-
-    if (!/\.html?$/i.test(file.name) && file.type !== 'text/html') {
-      setUnitsError('Escolha um arquivo .html ou .htm.');
-      return;
-    }
-    if (file.size > MAX_UNITS_FILE_BYTES) {
-      setUnitsError('O arquivo passa de 25 MB.');
-      return;
-    }
-
+    refs.unitsLogin.hidden = true;
     state.unitsBusy = true;
     renderUnitsDb();
+    if (!state.units) refreshUnitViews();
 
-    var reader = new FileReader();
-    reader.onerror = function () {
+    function fail(message, authRequired) {
       state.unitsBusy = false;
       renderUnitsDb();
-      setUnitsError('Não foi possível ler o arquivo.');
-    };
-    reader.onload = function () {
-      var parsed;
-      try {
-        parsed = parser.parseUnits(String(reader.result || ''));
-      } catch (err) {
-        parsed = null;
-      }
+      refs.unitsLogin.hidden = !authRequired;
+      setUnitsError(message);
+      refreshUnitViews();
+    }
 
-      state.unitsBusy = false;
-      if (!parsed || !parsed.rows.length) {
-        renderUnitsDb();
-        setUnitsError('Nenhuma tabela de unidades encontrada no arquivo.');
-        return;
-      }
+    try {
+      chrome.runtime.sendMessage({ type: 'vc:fetchUnits' }, function (response) {
+        if (chrome.runtime.lastError || !response) {
+          fail('Não foi possível falar com a extensão. Recarregue a página e tente novamente.');
+          return;
+        }
+        if (!response.ok) {
+          fail(response.error || 'Não foi possível consultar o VucaADM.', response.authRequired);
+          return;
+        }
 
-      var db = {
-        version: 1,
-        fileName: file.name,
-        size: file.size,
-        importedAt: Date.now(),
-        headers: parsed.headers,
-        rows: parsed.rows,
-        instanceColumn: parsed.instanceColumn,
-        nameColumn: parsed.nameColumn
-      };
+        var parsed;
+        try {
+          parsed = parser.parseUnits(String(response.html || ''));
+        } catch (err) {
+          parsed = null;
+        }
+        if (!parsed || !parsed.rows.length) {
+          fail('Nenhuma tabela de unidades encontrada na página do VucaADM.');
+          return;
+        }
 
-      var values = {};
-      values[STORAGE_UNITS] = db;
-      try {
-        chrome.storage.local.set(values, function () {
-          if (chrome.runtime.lastError) {
+        var db = {
+          version: 2,
+          source: 'vucaadm',
+          importedAt: Date.now(),
+          headers: parsed.headers,
+          rows: parsed.rows,
+          instanceColumn: parsed.instanceColumn,
+          nameColumn: parsed.nameColumn
+        };
+        var values = {};
+        values[STORAGE_UNITS] = db;
+        try {
+          chrome.storage.local.set(values, function () {
+            if (chrome.runtime.lastError) {
+              fail('Não foi possível salvar a base: ' + chrome.runtime.lastError.message);
+              return;
+            }
+            state.unitsBusy = false;
+            state.units = db;
+            state.unitInfoCache.clear();
             renderUnitsDb();
-            setUnitsError('Não foi possível salvar a base: ' + chrome.runtime.lastError.message);
-            return;
-          }
-          state.units = db;
-          renderUnitsDb();
-          if (state.view === 'instances') renderInstances();
-        });
-      } catch (err) {
-        renderUnitsDb();
-        setUnitsError('Não foi possível salvar a base.');
-      }
-    };
-    reader.readAsText(file);
+            if (!auto) showToast(formatUnits(db.rows.length) + ' atualizadas.');
+            refreshUnitViews();
+          });
+        } catch (err) {
+          fail('Não foi possível salvar a base.');
+        }
+      });
+    } catch (err) {
+      fail('Não foi possível falar com a extensão. Recarregue a página e tente novamente.');
+    }
   }
 
   function clearUnitsDb() {
@@ -1177,8 +1227,578 @@
       /* armazenamento indisponível */
     }
     state.units = null;
+    state.selectedUnit = null;
+    unitPicker.input.value = '';
     renderUnitsDb();
-    if (state.view === 'instances') renderInstances();
+    refreshUnitViews();
+  }
+
+  /* ---------- Elementos comuns ---------- */
+
+  function textEl(tag, className, text) {
+    var el = document.createElement(tag);
+    if (className) el.className = className;
+    el.textContent = text == null ? '' : String(text);
+    if (text) el.title = String(text);
+    return el;
+  }
+
+  /* Monta o endereço do sistema do cliente: https://{instancia}.vucasolution.com.br/ */
+  function systemUrlFor(instance) {
+    var value = clean(instance);
+    if (!value) return '';
+    var url = DEFAULT_SYSTEM_URL.split('{instancia}').join(encodeURIComponent(value.toLowerCase()));
+    try {
+      var parsed = new URL(url);
+      return parsed.protocol === 'https:' ? parsed.href : '';
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function buildInstanceLink(instance) {
+    var url = systemUrlFor(instance);
+    if (!url) return textEl('span', 'vc-instance-none', instance);
+    var link = document.createElement('a');
+    link.className = 'vc-link vc-instance-link';
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.title = 'Abrir o sistema de ' + instance;
+    link.appendChild(document.createTextNode(instance));
+    link.appendChild(iconElement('external', 'vc-link-icon'));
+    return link;
+  }
+
+  var toastTimer = 0;
+  function showToast(text) {
+    refs.toast.textContent = text;
+    refs.toast.classList.add('vc-toast--show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () {
+      refs.toast.classList.remove('vc-toast--show');
+    }, 1600);
+  }
+
+  function copyText(value) {
+    var text = clean(value);
+    if (!text) return;
+    var done = function () { showToast('Copiado: ' + text); };
+    var fallback = function () {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      shadow.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+      area.remove();
+      if (ok) done();
+      else showToast('Não foi possível copiar.');
+    };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback);
+        return;
+      }
+    } catch (err) {
+      /* segue para o fallback */
+    }
+    fallback();
+  }
+
+  /* Texto azul que copia o valor ao clicar. */
+  function buildCopy(display, value) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'vc-copy';
+    button.textContent = display;
+    button.title = 'Copiar';
+    button.setAttribute('aria-label', 'Copiar ' + display);
+    button.addEventListener('click', function () { copyText(value == null ? display : value); });
+    return button;
+  }
+
+  /* Campo rotulado: rótulo pequeno em cima, valor (texto ou elemento) embaixo. */
+  function field(label, value, wide) {
+    var box = document.createElement('div');
+    box.className = 'vc-field-item' + (wide ? ' vc-field-item--wide' : '');
+    box.appendChild(textEl('span', 'vc-field-label', label));
+    if (value && typeof value === 'object' && value.nodeType) {
+      var holder = document.createElement('div');
+      holder.className = 'vc-field-value';
+      holder.appendChild(value);
+      box.appendChild(holder);
+    } else {
+      box.appendChild(textEl('span', 'vc-field-value', clean(value) || '—'));
+    }
+    return box;
+  }
+
+  function buildCard(title, options) {
+    var card = document.createElement('article');
+    card.className = 'vc-card' + (options && options.className ? ' ' + options.className : '');
+    if (title) {
+      var head = textEl('h3', 'vc-card-title' + (options && options.centered ? ' vc-card-title--center' : ''), title);
+      card.appendChild(head);
+    }
+    var body = document.createElement('div');
+    body.className = 'vc-fields' + (options && options.grid ? ' vc-fields--grid' : '');
+    card.appendChild(body);
+    return { card: card, body: body };
+  }
+
+  function formatDate(value) {
+    var text = clean(value);
+    var match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+    return match ? match[3] + '/' + match[2] + '/' + match[1] : text;
+  }
+
+  function formatCep(value) {
+    var digits = String(value || '').replace(/\D+/g, '');
+    return digits.length === 8 ? digits.slice(0, 5) + '-' + digits.slice(5) : clean(value);
+  }
+
+  /* ---------- Seletor de unidade (Unidade e Fiscal) ---------- */
+
+  function createPicker(name, options) {
+    var root = app.querySelector('[data-picker="' + name + '"]');
+    var input = root.querySelector('input');
+    var list = root.querySelector('ul');
+    var items = [];
+    var active = -1;
+    var timer = 0;
+
+    function close() {
+      list.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      active = -1;
+    }
+
+    function highlight(index) {
+      var nodes = list.children;
+      for (var i = 0; i < nodes.length; i++) nodes[i].setAttribute('aria-selected', i === index ? 'true' : 'false');
+      active = index;
+      if (nodes[index]) {
+        input.setAttribute('aria-activedescendant', nodes[index].id);
+        nodes[index].scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    function choose(index) {
+      var unit = items[index];
+      if (!unit) return;
+      input.value = options.label(unit);
+      close();
+      options.onPick(unit);
+    }
+
+    function render() {
+      var index = getUnitsIndex();
+      list.replaceChildren();
+      items = [];
+      if (!index) {
+        close();
+        return;
+      }
+      var query = parser.normalize(input.value);
+      var digits = String(input.value || '').replace(/\D+/g, '');
+      var source = index.all;
+      if (!query && state.instance) {
+        var current = parser.normalize(state.instance);
+        var mine = source.filter(function (u) { return parser.normalize(u.instance) === current; });
+        if (mine.length) source = mine;
+      }
+      for (var i = 0; i < source.length && items.length < PICKER_LIMIT; i++) {
+        var unit = source[i];
+        if (options.filter && !options.filter(unit)) continue;
+        if (query && unit.search.indexOf(query) === -1 && !(digits.length >= 4 && unit.cnpj.indexOf(digits) !== -1)) continue;
+        items.push(unit);
+      }
+      if (!items.length) {
+        close();
+        return;
+      }
+      for (var j = 0; j < items.length; j++) {
+        var li = document.createElement('li');
+        li.id = 'vc-' + name + '-opt-' + j;
+        li.className = 'vc-picker-option';
+        li.setAttribute('role', 'option');
+        li.setAttribute('aria-selected', 'false');
+        li.appendChild(textEl('span', 'vc-picker-option-name', items[j].name));
+        var sub = options.sub(items[j]);
+        if (sub) li.appendChild(textEl('span', 'vc-picker-option-sub', sub));
+        li.addEventListener('mousedown', function (event) { event.preventDefault(); });
+        li.addEventListener('click', choose.bind(null, j));
+        list.appendChild(li);
+      }
+      list.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+      active = -1;
+    }
+
+    input.addEventListener('focus', render);
+    input.addEventListener('input', function () {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(render, 100);
+    });
+    input.addEventListener('blur', function () { window.setTimeout(close, 120); });
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (list.hidden) render();
+        if (!items.length) return;
+        var next = event.key === 'ArrowDown' ? active + 1 : active - 1;
+        if (next < 0) next = items.length - 1;
+        if (next >= items.length) next = 0;
+        highlight(next);
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        if (!list.hidden && active >= 0) choose(active);
+        else if (options.onEnter && options.onEnter(input.value)) close();
+        else if (!list.hidden && items.length === 1) choose(0);
+      } else if (event.key === 'Escape') {
+        close();
+      }
+    });
+
+    return { input: input, close: close, render: render };
+  }
+
+  /* ---------- Unidade ---------- */
+
+  function unitSub(unit) {
+    var parts = [];
+    if (unit.id) parts.push('#' + unit.id);
+    if (unit.instance) parts.push(unit.instance);
+    return parts.join(' · ');
+  }
+
+  var unitPicker = createPicker('unit', {
+    label: function (unit) { return unit.name; },
+    sub: unitSub,
+    onPick: function (unit) { showUnit(unit); }
+  });
+
+  function noUnitsState(target) {
+    if (state.unitsBusy) {
+      renderSkeletons(target, 3);
+      return;
+    }
+    var error = clean(refs.unitsError.textContent);
+    var actions = [{ label: 'Buscar unidades', onClick: function () { fetchUnitsDb(false); } }];
+    if (!refs.unitsLogin.hidden) actions.unshift({ label: 'Abrir VucaADM', href: ADM_UNITS_URL });
+    target.replaceChildren(
+      buildState({
+        icon: 'building',
+        title: 'Unidades não carregadas',
+        description: error || 'Busque a lista de unidades no VucaADM. É preciso estar logado nele.',
+        actions: actions
+      })
+    );
+  }
+
+  function showUnit(unit) {
+    state.selectedUnit = unit;
+    renderUnit();
+  }
+
+  function openUnitDetail(unit) {
+    unitPicker.input.value = unit.name;
+    showUnit(unit);
+    setView('unit', true, false);
+  }
+
+  function renderUnit() {
+    var index = getUnitsIndex();
+    if (!index) {
+      state.selectedUnit = null;
+      refs.unitPickMeta.textContent = '';
+      noUnitsState(refs.unitBody);
+      return;
+    }
+    refs.unitPickMeta.textContent = '';
+    var unit = state.selectedUnit;
+    if (!unit) {
+      refs.unitBody.replaceChildren(
+        buildState({
+          icon: 'info',
+          title: 'Escolha uma unidade',
+          description: 'Busque pelo nome, pela instância ou pelo número da unidade.'
+        })
+      );
+      return;
+    }
+
+    var unitId = String(unit.id || '').replace(/\D+/g, '');
+    var key = unitId + '|' + parser.normalize(unit.instance);
+    var cached = state.unitInfoCache.get(key);
+    var info = cached && Date.now() - cached.ts < UNIT_INFO_TTL_MS ? cached : null;
+    var canQuery = Boolean(unitId && unit.instance);
+
+    var built = buildCard(unit.name, { className: 'vc-unit-detail' });
+    var statusBox = document.createElement('div');
+    statusBox.className = 'vc-field-item vc-field-item--wide';
+    statusBox.appendChild(textEl('span', 'vc-field-label', 'Status'));
+    var statusText;
+    if (info && info.error) statusText = 'Não consultado';
+    else if (info) statusText = info.status || 'Não encontrado';
+    else statusText = canQuery ? 'Consultando...' : 'Sem ID ou instância';
+    var pill = buildStatus(statusText);
+    if (!info || info.error || !info.status) pill.className = 'vc-status vc-status--neutral';
+    pill.classList.add('vc-status--block');
+    statusBox.appendChild(pill);
+    built.body.appendChild(statusBox);
+    var squad = info ? (info.error ? '—' : info.squad) : (canQuery ? 'Consultando...' : '');
+    built.body.appendChild(field('Squad responsável', squad, true));
+    built.body.appendChild(field('Instância', unit.instance ? buildInstanceLink(unit.instance) : '', true));
+    built.body.appendChild(field('Unidade', unit.id, true));
+
+    if (info && info.error) {
+      var note = document.createElement('div');
+      note.className = 'vc-unit-note';
+      note.appendChild(textEl('p', 'vc-unit-note-text', info.error));
+      var retry = document.createElement('button');
+      retry.className = 'vc-btn';
+      retry.type = 'button';
+      retry.textContent = 'Tentar novamente';
+      retry.addEventListener('click', function () {
+        state.unitInfoCache.delete(key);
+        renderUnit();
+      });
+      note.appendChild(retry);
+      if (info.authRequired) {
+        var login = document.createElement('a');
+        login.className = 'vc-btn';
+        login.href = 'https://crm.vucasolution.com.br/';
+        login.target = '_blank';
+        login.rel = 'noopener noreferrer';
+        login.textContent = 'Abrir CRM';
+        note.appendChild(login);
+      }
+      built.body.appendChild(note);
+    }
+    refs.unitBody.replaceChildren(built.card);
+
+    if (!info && canQuery) loadUnitInfo(unit, unitId, key);
+  }
+
+  /* Status (implantado ou não) e squad da unidade, lidos do pg_cx.php do CRM. */
+  function loadUnitInfo(unit, unitId, key) {
+    var seq = ++state.unitInfoSeq;
+    function done(info) {
+      info.ts = Date.now();
+      state.unitInfoCache.set(key, info);
+      if (seq === state.unitInfoSeq && state.selectedUnit === unit && state.view === 'unit') renderUnit();
+    }
+    try {
+      chrome.runtime.sendMessage({ type: 'vc:fetchUnitInfo', idUnidade: unitId, instancia: unit.instance }, function (response) {
+        if (chrome.runtime.lastError || !response) {
+          done({ error: 'Não foi possível falar com a extensão. Recarregue a página e tente novamente.' });
+          return;
+        }
+        if (!response.ok) {
+          done({ error: response.error || 'Não foi possível consultar o CRM.', authRequired: Boolean(response.authRequired) });
+          return;
+        }
+        var yes = { found: false, squad: '' };
+        var no = { found: false, squad: '' };
+        try {
+          if (response.implantado) yes = parser.parseUnitInfo(response.implantado, unitId);
+          if (response.naoImplantado) no = parser.parseUnitInfo(response.naoImplantado, unitId);
+        } catch (err) {
+          done({ error: 'Falha ao interpretar a resposta do CRM.' });
+          return;
+        }
+        if (yes.found) done({ status: 'Implantado', squad: yes.squad });
+        else if (no.found) done({ status: 'Não implantado', squad: no.squad });
+        else done({ status: '', squad: '' });
+      });
+    } catch (err) {
+      done({ error: 'Não foi possível falar com a extensão. Recarregue a página e tente novamente.' });
+    }
+  }
+
+  /* ---------- Fiscal ---------- */
+
+  var fiscalPicker = createPicker('fiscal', {
+    label: function (unit) { return unit.name + ' | ' + unit.cnpj; },
+    sub: function (unit) { return parser.formatCnpj(unit.cnpj); },
+    filter: function (unit) { return Boolean(unit.cnpj); },
+    onPick: function (unit) { loadFiscal(unit.cnpj, unit); },
+    onEnter: function (value) {
+      var digits = parser.cnpjDigits(value);
+      if (!digits) return false;
+      loadFiscal(digits, null);
+      return true;
+    }
+  });
+
+  function renderFiscalIdle() {
+    if (state.fiscalCnpj) return;
+    var index = getUnitsIndex();
+    refs.fiscalPickMeta.textContent = '';
+    refs.fiscalBody.replaceChildren(
+      buildState({
+        icon: 'receipt',
+        title: 'Consultar CNPJ',
+        description: index && index.hasCnpj
+          ? 'Escolha uma unidade ou digite um CNPJ e pressione Enter.'
+          : 'Digite um CNPJ com 14 dígitos e pressione Enter.'
+      })
+    );
+  }
+
+  function loadFiscal(digits, unit) {
+    var cnpj = parser.cnpjDigits(digits);
+    if (!cnpj) {
+      refs.fiscalPickMeta.textContent = 'Informe um CNPJ com 14 dígitos.';
+      return;
+    }
+    state.fiscalCnpj = cnpj;
+    state.fiscalUnit = unit || null;
+    if (!unit) fiscalPicker.input.value = parser.formatCnpj(cnpj);
+
+    var cached = state.fiscalCache.get(cnpj);
+    if (cached && Date.now() - cached.ts < FISCAL_CACHE_TTL_MS) {
+      renderFiscal(cached.data);
+      return;
+    }
+
+    var seq = ++state.fiscalSeq;
+    renderSkeletons(refs.fiscalBody, 3);
+    refs.fiscalPickMeta.textContent = 'Consultando CNPJ...';
+
+    try {
+      chrome.runtime.sendMessage({ type: 'vc:fetchCnpj', cnpj: cnpj }, function (response) {
+        if (seq !== state.fiscalSeq) return;
+        if (chrome.runtime.lastError || !response) {
+          showFiscalError('Não foi possível falar com a extensão. Recarregue a página e tente novamente.');
+          return;
+        }
+        if (!response.ok) {
+          showFiscalError(response.error || 'Não foi possível consultar o CNPJ.');
+          return;
+        }
+        state.fiscalCache.set(cnpj, { ts: Date.now(), data: response.data });
+        renderFiscal(response.data);
+      });
+    } catch (err) {
+      showFiscalError('Não foi possível falar com a extensão. Recarregue a página e tente novamente.');
+    }
+  }
+
+  function showFiscalError(message) {
+    var cnpj = state.fiscalCnpj;
+    var unit = state.fiscalUnit;
+    refs.fiscalPickMeta.textContent = 'Falha na consulta.';
+    refs.fiscalBody.replaceChildren(
+      buildState({
+        icon: 'alert',
+        title: 'Não foi possível consultar',
+        description: message,
+        actions: [{ label: 'Tentar novamente', onClick: function () { loadFiscal(cnpj, unit); } }]
+      })
+    );
+  }
+
+  function optionMark(label, info) {
+    var box = document.createElement('div');
+    box.className = 'vc-regime';
+    box.appendChild(textEl('span', 'vc-field-label vc-regime-label', label));
+    var mark = iconElement(info.optante ? 'check' : 'x', 'vc-regime-mark vc-regime-mark--' + (info.optante ? 'yes' : 'no'));
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', info.optante ? 'Optante' : 'Não optante');
+    mark.title = info.optante ? 'Optante' : 'Não optante';
+    box.appendChild(mark);
+    box.appendChild(field('Entrada', formatDate(info.entrada)));
+    box.appendChild(field('Saída', formatDate(info.saida)));
+    return box;
+  }
+
+  function renderFiscal(data) {
+    refs.fiscalPickMeta.textContent = '';
+    var cards = document.createDocumentFragment();
+
+    /* Empresa */
+    var title = (state.fiscalUnit && state.fiscalUnit.name) || data.razaoSocial || parser.formatCnpj(data.cnpj);
+    var company = buildCard(title);
+    company.body.appendChild(field('CNPJ', parser.formatCnpj(data.cnpj || state.fiscalCnpj), true));
+    company.body.appendChild(field('Nome fantasia', data.nomeFantasia, true));
+    var porte = [data.porte.id, data.porte.descricao].filter(Boolean).join(' | ');
+    company.body.appendChild(field('Porte empresa', porte, true));
+    company.body.appendChild(field('Data início', formatDate(data.dataInicio), true));
+    cards.appendChild(company.card);
+
+    /* Endereço */
+    var end = data.endereco;
+    var address = buildCard('Endereço', { centered: true });
+    address.body.appendChild(field('CEP', end.cep ? buildCopy(formatCep(end.cep), end.cep.replace(/\D+/g, '')) : '', true));
+    address.body.appendChild(field('Tipo logradouro', end.tipoLogradouro, true));
+    address.body.appendChild(field('Logradouro', end.logradouro, true));
+    address.body.appendChild(field('Número', end.numero, true));
+    address.body.appendChild(field('Complemento', end.complemento, true));
+    var city = [end.cidade, end.uf].filter(Boolean).join(' - ');
+    var bairro = document.createElement('span');
+    bairro.className = 'vc-field-value vc-field-value--stack';
+    bairro.appendChild(textEl('span', '', end.bairro || '—'));
+    if (city) bairro.appendChild(textEl('span', '', city));
+    address.body.appendChild(field('Bairro', bairro, true));
+    cards.appendChild(address.card);
+
+    /* Fiscal */
+    var fiscal = buildCard('Fiscal', { centered: true });
+    var regimes = document.createElement('div');
+    regimes.className = 'vc-regimes';
+    regimes.appendChild(optionMark('MEI', data.mei));
+    regimes.appendChild(optionMark('Simples Nacional', data.simples));
+    fiscal.body.appendChild(regimes);
+
+    if (!data.inscricoes.length) {
+      fiscal.body.appendChild(field('Inscrição estadual', 'Nenhuma', true));
+    }
+    for (var i = 0; i < data.inscricoes.length; i++) {
+      var ie = data.inscricoes[i];
+      var group = document.createElement('div');
+      group.className = 'vc-ie';
+      var label = document.createElement('div');
+      label.className = 'vc-ie-head';
+      label.appendChild(textEl('span', 'vc-field-label', 'Inscrição estadual'));
+      var dot = document.createElement('span');
+      dot.className = 'vc-dot vc-dot--' + (ie.ativo ? 'on' : 'off');
+      dot.title = ie.ativo ? 'Ativa' : 'Inativa';
+      dot.setAttribute('role', 'img');
+      dot.setAttribute('aria-label', dot.title);
+      label.appendChild(dot);
+      group.appendChild(label);
+      var value = document.createElement('div');
+      value.className = 'vc-field-value';
+      value.appendChild(ie.numero ? buildCopy(ie.numero) : textEl('span', '', '—'));
+      group.appendChild(value);
+      group.appendChild(field('Data atualização', formatDate(ie.atualizadoEm)));
+      group.appendChild(field('Estado', [ie.estadoNome, ie.estadoUf].filter(Boolean).join(' - ')));
+      fiscal.body.appendChild(group);
+    }
+    cards.appendChild(fiscal.card);
+
+    refs.fiscalBody.replaceChildren(cards);
+    refs.fiscalBody.scrollTop = 0;
+  }
+
+  function renderSkeletons(target, count) {
+    target.replaceChildren();
+    for (var i = 0; i < count; i++) {
+      var card = document.createElement('div');
+      card.className = 'vc-skeleton';
+      ['vc-skeleton-line vc-skeleton-line--short', 'vc-skeleton-line', 'vc-skeleton-line vc-skeleton-line--tiny'].forEach(function (cls) {
+        var line = document.createElement('div');
+        line.className = cls;
+        card.appendChild(line);
+      });
+      target.appendChild(card);
+    }
   }
 
   var contactTimer = 0;
@@ -1277,11 +1897,7 @@
     });
   }
 
-  refs.unitsFile.addEventListener('change', function () {
-    var file = refs.unitsFile.files && refs.unitsFile.files[0];
-    importUnitsFile(file);
-    refs.unitsFile.value = '';
-  });
+  refs.unitsFetch.addEventListener('click', function () { fetchUnitsDb(false); });
 
   refs.unitsClear.addEventListener('click', clearUnitsDb);
 
