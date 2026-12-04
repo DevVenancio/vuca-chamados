@@ -1911,6 +1911,7 @@
   setOpen(true, false);
   setView('tickets', false, false);
   loadUnitsDb();
+  storeSet({ vcSendiOrigin: window.location.origin });
 
   storeGet([STORAGE_OPEN, STORAGE_VIEW], function (data) {
     if (typeof data[STORAGE_VIEW] === 'string') setView(data[STORAGE_VIEW], false, false);

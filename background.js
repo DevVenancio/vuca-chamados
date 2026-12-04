@@ -7,7 +7,9 @@ const ADM_UNITS_PATH = '/pg_contas_unidades.php';
 const ADM_UNITS_URL = `${ADM_ORIGIN}${ADM_UNITS_PATH}`;
 const UNIT_INFO_PATH = '/pg_cx.php';
 const MAX_UNIT_ID_LENGTH = 20;
-const SENDI_CHAT = 'https://suportevuca.sendi.chat/chat';
+const SENDI_DEFAULT_ORIGIN = 'https://suportevuca.sendi.chat';
+const SENDI_TABS_PATTERN = 'https://*.sendi.chat/*';
+const STORAGE_SENDI_ORIGIN = 'vcSendiOrigin';
 const MAX_INSTANCE_LENGTH = 120;
 const REQUEST_TIMEOUT_MS = 20000;
 const CNPJ_API = 'https://publica.cnpj.ws/cnpj/';
@@ -373,9 +375,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return false;
 });
 
+async function sendiChatUrl() {
+  try {
+    const data = await chrome.storage.local.get(STORAGE_SENDI_ORIGIN);
+    const origin = data && data[STORAGE_SENDI_ORIGIN];
+    if (typeof origin === 'string' && /^https:\/\/[a-z0-9-]+\.sendi\.chat$/i.test(origin)) return `${origin}/chat`;
+  } catch (err) {
+    // storage indisponível: usa o padrão
+  }
+  return `${SENDI_DEFAULT_ORIGIN}/chat`;
+}
+
 chrome.action.onClicked.addListener(async () => {
   try {
-    const tabs = await chrome.tabs.query({ url: 'https://suportevuca.sendi.chat/*' });
+    const tabs = await chrome.tabs.query({ url: SENDI_TABS_PATTERN });
     if (tabs.length) {
       const tab = tabs.find((item) => item.active) || tabs[0];
       if (tab && typeof tab.id === 'number') {
@@ -386,8 +399,8 @@ chrome.action.onClicked.addListener(async () => {
         return;
       }
     }
-    await chrome.tabs.create({ url: SENDI_CHAT });
+    await chrome.tabs.create({ url: await sendiChatUrl() });
   } catch (err) {
-    chrome.tabs.create({ url: SENDI_CHAT });
+    chrome.tabs.create({ url: `${SENDI_DEFAULT_ORIGIN}/chat` });
   }
 });
